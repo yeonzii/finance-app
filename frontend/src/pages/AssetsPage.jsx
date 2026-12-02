@@ -206,39 +206,39 @@ export default function AssetsPage() {
     const diff = bankAvail - pendingTotal;
     const ok = diff >= 0;
 
-    const line = (label, due, amt, pending, note) => (
-      <div style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0', color: pending ? '#333' : '#aaa' }}>
-        <span><span style={{ color: '#888', fontSize: 12 }}>{due}</span> {label}
-          {!pending && note && <span style={{ fontSize: 11, marginLeft: 6 }}>{note}</span>}</span>
-        <span style={{ fontWeight: 600 }}>{pending ? `− ${fmt(amt)}` : fmt(amt)}원</span>
+    // 가로 흐름용 세그먼트: 라벨(위) + 금액(아래)
+    const seg = (due, label, amt, { active = true, minus = false, note, color = '#333', strong = false } = {}) => (
+      <div style={{ minWidth: 120, opacity: active ? 1 : 0.5 }}>
+        <div style={{ fontSize: 11, color: '#888', whiteSpace: 'nowrap' }}>
+          {due && <span style={{ marginRight: 4 }}>{due}</span>}{label}
+          {note && <span style={{ marginLeft: 4 }}>{note}</span>}
+        </div>
+        <div style={{ fontSize: strong ? 18 : 16, fontWeight: strong ? 800 : 700, color, whiteSpace: 'nowrap' }}>
+          {minus ? '− ' : ''}{strong ? fmtSigned(amt) : fmt(amt)}원
+        </div>
       </div>
     );
+    const op = (s) => <div style={{ fontSize: 20, color: '#bbb', fontWeight: 700, padding: '0 2px', alignSelf: 'center' }}>{s}</div>;
 
     return (
-      <div style={{ border: '1px solid #e0e0e0', borderRadius: 10, padding: '14px 16px', marginBottom: 16, background: '#fafbff', maxWidth: 480 }}>
-        <div style={{ fontWeight: 700, marginBottom: 8 }}>💵 이번 달 현금 흐름
+      <div style={{ border: '1px solid #e0e0e0', borderRadius: 10, padding: '12px 16px', marginBottom: 16, background: '#fafbff' }}>
+        <div style={{ fontWeight: 700, marginBottom: 10 }}>💵 이번 달 현금 흐름
           <span style={{ fontWeight: 400, fontSize: 12, color: '#888', marginLeft: 6 }}>{cm}/{cd} 기준 · 앞으로 통장에서 빠질 돈</span>
         </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0' }}>
-          <span>은행 가용현금 <span style={{ fontSize: 11, color: '#888' }}>({bankMonth}월 소계)</span></span>
-          <span style={{ fontWeight: 700, color: '#283593' }}>{fmt(bankAvail)}원</span>
-        </div>
-        <div style={{ borderTop: '1px dashed #ddd', margin: '6px 0' }} />
-        {line(`카드값 (${pm}월분)`, `${cm}/${CARD_DAY}`, cardAmt, cardPending, '(결제완료)')}
-        {line('대출상환', `${cm}/${LOAN_DAY}`, loanAmt, loanPending, loanBeforePay ? `(급여 ${PAY_DAY}일 후 반영)` : '(결제완료)')}
-        <div style={{ borderTop: '1px solid #ccc', margin: '6px 0' }} />
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontWeight: 700 }}>차액</span>
-          <span style={{ fontWeight: 800, fontSize: 16, color: ok ? '#2e7d32' : '#c62828' }}>
-            {fmtSigned(diff)}원
-            <span style={{ marginLeft: 8, fontSize: 12, padding: '2px 8px', borderRadius: 10, background: ok ? '#e8f5e9' : '#ffebee', color: ok ? '#2e7d32' : '#c62828' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '8px 14px' }}>
+          {seg(null, `은행 가용현금 (${bankMonth}월)`, bankAvail, { color: '#283593' })}
+          {op('−')}
+          {seg(`${cm}/${CARD_DAY}`, `카드값 (${pm}월분)`, cardAmt, { active: cardPending, minus: cardPending, note: cardPending ? null : '(결제완료)' })}
+          {op('−')}
+          {seg(`${cm}/${LOAN_DAY}`, '대출상환', loanAmt, { active: loanPending, minus: loanPending, note: loanPending ? null : (loanBeforePay ? `(급여 ${PAY_DAY}일 후)` : '(결제완료)') })}
+          {op('=')}
+          <div style={{ alignSelf: 'center', display: 'flex', alignItems: 'center', gap: 8 }}>
+            {seg(null, '차액', diff, { strong: true, color: ok ? '#2e7d32' : '#c62828' })}
+            <span style={{ alignSelf: 'flex-end', fontSize: 12, padding: '2px 8px', borderRadius: 10, background: ok ? '#e8f5e9' : '#ffebee', color: ok ? '#2e7d32' : '#c62828', fontWeight: 700 }}>
               {ok ? '여유' : '부족'}
             </span>
-          </span>
+          </div>
         </div>
-        {pendingTotal === 0 && (
-          <div style={{ fontSize: 11, color: '#999', marginTop: 6 }}>이번 달 빠질 카드값·대출상환이 모두 결제 완료됐어요.</div>
-        )}
       </div>
     );
   };
