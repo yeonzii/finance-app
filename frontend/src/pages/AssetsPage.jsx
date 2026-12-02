@@ -177,7 +177,7 @@ export default function AssetsPage() {
   // 카드값은 매달 12일에 '전월분'이 빠지고, 대출상환은 매달 27일에 '당월분'이 빠진다.
   const BANK_GRP = 'CD3300';                       // 은행 그룹
   const CARD_ROOT = 'CD2210', LOAN_ROOT = 'CD2230'; // 카드값 / 대출상환
-  const CARD_DAY = 12, LOAN_DAY = 27;
+  const CARD_DAY = 12, LOAN_DAY = 27, PAY_DAY = 21;  // 카드결제·대출상환·급여일
   const renderCashflow = () => {
     if (!cfData || codes.length === 0) return null;
     const { cy, cm, cd, pm, pmy, vals, txCur, txPrev } = cfData;
@@ -199,15 +199,17 @@ export default function AssetsPage() {
     const cardAmt = sumTx(txPrev, CARD_ROOT, pmy, pm); // 12일에 빠질 전월 카드값
     const loanAmt = sumTx(txCur, LOAN_ROOT, cy, cm);   // 27일에 빠질 당월 대출상환
     const cardPending = cd <= CARD_DAY;
-    const loanPending = cd <= LOAN_DAY;
+    // 대출상환은 급여(21일)가 들어온 뒤부터 당월 상환(27일) 전까지만 현금흐름에 반영
+    const loanPending = cd >= PAY_DAY && cd <= LOAN_DAY;
+    const loanBeforePay = cd < PAY_DAY; // 아직 급여 전 → 반영 보류
     const pendingTotal = (cardPending ? cardAmt : 0) + (loanPending ? loanAmt : 0);
     const diff = bankAvail - pendingTotal;
     const ok = diff >= 0;
 
-    const line = (label, due, amt, pending) => (
+    const line = (label, due, amt, pending, note) => (
       <div style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0', color: pending ? '#333' : '#aaa' }}>
         <span><span style={{ color: '#888', fontSize: 12 }}>{due}</span> {label}
-          {!pending && <span style={{ fontSize: 11, marginLeft: 6 }}>(결제완료)</span>}</span>
+          {!pending && note && <span style={{ fontSize: 11, marginLeft: 6 }}>{note}</span>}</span>
         <span style={{ fontWeight: 600 }}>{pending ? `− ${fmt(amt)}` : fmt(amt)}원</span>
       </div>
     );
@@ -222,8 +224,8 @@ export default function AssetsPage() {
           <span style={{ fontWeight: 700, color: '#283593' }}>{fmt(bankAvail)}원</span>
         </div>
         <div style={{ borderTop: '1px dashed #ddd', margin: '6px 0' }} />
-        {line(`카드값 (${pm}월분)`, `${cm}/${CARD_DAY}`, cardAmt, cardPending)}
-        {line('대출상환', `${cm}/${LOAN_DAY}`, loanAmt, loanPending)}
+        {line(`카드값 (${pm}월분)`, `${cm}/${CARD_DAY}`, cardAmt, cardPending, '(결제완료)')}
+        {line('대출상환', `${cm}/${LOAN_DAY}`, loanAmt, loanPending, loanBeforePay ? `(급여 ${PAY_DAY}일 후 반영)` : '(결제완료)')}
         <div style={{ borderTop: '1px solid #ccc', margin: '6px 0' }} />
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ fontWeight: 700 }}>차액</span>
