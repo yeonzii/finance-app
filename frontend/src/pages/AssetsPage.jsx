@@ -50,9 +50,10 @@ export default function AssetsPage() {
   const [codes, setCodes] = useState([]);
   const [values, setValues] = useState([]); // ASSET 행 수동 입력값
   const [txs, setTxs] = useState([]);        // 거래내역 (소득/지출 자동계산용)
+  const [cfData, setCfData] = useState(null); // 현금흐름 패널용 (실제 오늘 기준)
 
   useEffect(() => {
-    getAssetItems().then(setItems);
+    getAssetItems().then(all => setItems(all.filter(i => i.hiddenYn !== 'Y'))); // 숨김 항목 제외
     getAllCodes().then(all => setCodes(all.filter(c => c.delYn === 'N')));
   }, []);
 
@@ -65,6 +66,22 @@ export default function AssetsPage() {
       .then(a => setTxs(a || []))
       .catch(() => setTxs([]));
   }, [year]);
+
+  // 현금흐름 패널용 데이터: 연도 선택과 무관하게 '실제 오늘' 기준으로 적재
+  const loadCf = useCallback(() => {
+    const t = new Date();
+    const cy = t.getFullYear(), cm = t.getMonth() + 1, cd = t.getDate();
+    const pm = cm === 1 ? 12 : cm - 1;
+    const pmy = cm === 1 ? cy - 1 : cy;
+    Promise.all([
+      getAssetValues(cy),
+      getTransactions(cy),
+      pmy === cy ? Promise.resolve(null) : getTransactions(pmy),
+    ]).then(([vals, txCur, txPrevY]) => {
+      setCfData({ cy, cm, cd, pm, pmy, vals: vals || [], txCur: txCur || [], txPrev: (pmy === cy ? txCur : txPrevY) || [] });
+    }).catch(() => setCfData(null));
+  }, []);
+  useEffect(() => { loadCf(); }, [loadCf]);
 
   const nameById = (cdId) => codes.find(c => c.cdId === cdId)?.cdNm ?? cdId ?? '-';
 
@@ -112,6 +129,7 @@ export default function AssetsPage() {
     if (cur === amount) return;
     await saveAssetValue({ assetItemId: item.id, year, month, amount });
     loadValues();
+    loadCf();
   };
 
   // ── 자산 증감 ────────────────────────────────────
@@ -155,6 +173,74 @@ export default function AssetsPage() {
 
   const hasItems = items.length > 0;
 
+  // ── 현금 흐름 패널: 이번 달 앞으로 통장에서 빠질 돈 (오늘 날짜 반영) ──
+  // 카드값은 매달 12일에 '전월분'이 빠지고, 대출상환은 매달 27일에 '당월분'이 빠진다.
+  const BANK_GRP = 'CD3300';                       // 은행 그룹
+  const CARD_ROOT = 'CD2210', LOAN_ROOT = 'CD2230'; // 카드값 / 대출상환
+  const CARD_DAY = 12, LOAN_DAY = 27;
+  const renderCashflow = () => {
+    if (!cfData || codes.length === 0) return null;
+    const { cy, cm, cd, pm, pmy, vals, txCur, txPrev } = cfData;
+    const bankItems = itemsOf('ASSET').filter(it => parentCdOf(it.codeId) === BANK_GRP);
+    if (bankItems.length === 0) return null;
+
+    // 은행 가용현금: 당월 소계, 없으면 당월 이하 가장 최근 입력월
+    const vmap = {};
+    vals.forEach(v => { vmap[`${v.assetItemId}-${v.month}`] = v.amount; });
+    const bankSub = (m) => bankItems.reduce((s, it) => s + (vmap[`${it.id}-${m}`] || 0), 0);
+    let bankMonth = cm, bankAvail = bankSub(cm);
+    if (bankAvail === 0) {
+      for (let m = cm; m >= 1; m--) { if (bankSub(m) !== 0) { bankMonth = m; bankAvail = bankSub(m); break; } }
+    }
+
+    const sumTx = (list, root, y, m) =>
+      (list || []).filter(t => t.year === y && t.month === m && inSubtree(t.subcategoryCode, root))
+                  .reduce((s, t) => s + (t.amount || 0), 0);
+    const cardAmt = sumTx(txPrev, CARD_ROOT, pmy, pm); // 12일에 빠질 전월 카드값
+    const loanAmt = sumTx(txCur, LOAN_ROOT, cy, cm);   // 27일에 빠질 당월 대출상환
+    const cardPending = cd <= CARD_DAY;
+    const loanPending = cd <= LOAN_DAY;
+    const pendingTotal = (cardPending ? cardAmt : 0) + (loanPending ? loanAmt : 0);
+    const diff = bankAvail - pendingTotal;
+    const ok = diff >= 0;
+
+    const line = (label, due, amt, pending) => (
+      <div style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0', color: pending ? '#333' : '#aaa' }}>
+        <span><span style={{ color: '#888', fontSize: 12 }}>{due}</span> {label}
+          {!pending && <span style={{ fontSize: 11, marginLeft: 6 }}>(결제완료)</span>}</span>
+        <span style={{ fontWeight: 600 }}>{pending ? `− ${fmt(amt)}` : fmt(amt)}원</span>
+      </div>
+    );
+
+    return (
+      <div style={{ border: '1px solid #e0e0e0', borderRadius: 10, padding: '14px 16px', marginBottom: 16, background: '#fafbff', maxWidth: 480 }}>
+        <div style={{ fontWeight: 700, marginBottom: 8 }}>💵 이번 달 현금 흐름
+          <span style={{ fontWeight: 400, fontSize: 12, color: '#888', marginLeft: 6 }}>{cm}/{cd} 기준 · 앞으로 통장에서 빠질 돈</span>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0' }}>
+          <span>은행 가용현금 <span style={{ fontSize: 11, color: '#888' }}>({bankMonth}월 소계)</span></span>
+          <span style={{ fontWeight: 700, color: '#283593' }}>{fmt(bankAvail)}원</span>
+        </div>
+        <div style={{ borderTop: '1px dashed #ddd', margin: '6px 0' }} />
+        {line(`카드값 (${pm}월분)`, `${cm}/${CARD_DAY}`, cardAmt, cardPending)}
+        {line('대출상환', `${cm}/${LOAN_DAY}`, loanAmt, loanPending)}
+        <div style={{ borderTop: '1px solid #ccc', margin: '6px 0' }} />
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ fontWeight: 700 }}>차액</span>
+          <span style={{ fontWeight: 800, fontSize: 16, color: ok ? '#2e7d32' : '#c62828' }}>
+            {fmtSigned(diff)}원
+            <span style={{ marginLeft: 8, fontSize: 12, padding: '2px 8px', borderRadius: 10, background: ok ? '#e8f5e9' : '#ffebee', color: ok ? '#2e7d32' : '#c62828' }}>
+              {ok ? '여유' : '부족'}
+            </span>
+          </span>
+        </div>
+        {pendingTotal === 0 && (
+          <div style={{ fontSize: 11, color: '#999', marginTop: 6 }}>이번 달 빠질 카드값·대출상환이 모두 결제 완료됐어요.</div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div>
       <div className="page-header">
@@ -170,6 +256,8 @@ export default function AssetsPage() {
       <div style={{ fontSize: 12, color: '#888', marginBottom: 12 }}>
         💡 <b>소득·지출</b> 행은 소득/지출 내역에서 자동 계산돼요 (모두 같은 달 기준 · 카드값은 소비한 달에 입력). <b>자산</b> 행만 셀에 직접 입력합니다.
       </div>
+
+      {renderCashflow()}
 
       {!hasItems ? (
         <div className="table-wrap"><div className="empty-state" style={{ padding: 40 }}>
