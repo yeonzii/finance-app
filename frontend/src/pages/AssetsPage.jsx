@@ -228,9 +228,9 @@ export default function AssetsPage() {
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '8px 14px' }}>
           {seg(null, `은행 가용현금 (${bankMonth}월)`, bankAvail, { color: '#283593' })}
           {op('−')}
-          {seg(`${cm}/${CARD_DAY}`, `카드값 (${pm}월분)`, cardAmt, { active: cardPending, minus: cardPending, note: cardPending ? null : '(결제완료)' })}
+          {seg(`${cm}/${CARD_DAY}`, `카드값 (${pm}월분)`, cardAmt, { active: cardPending, note: cardPending ? null : '(결제완료)' })}
           {op('−')}
-          {seg(`${cm}/${LOAN_DAY}`, '대출상환', loanAmt, { active: loanPending, minus: loanPending, note: loanPending ? null : (loanBeforePay ? `(급여 ${PAY_DAY}일 후)` : '(결제완료)') })}
+          {seg(`${cm}/${LOAN_DAY}`, '대출상환', loanAmt, { active: loanPending, note: loanPending ? null : (loanBeforePay ? `(급여 ${PAY_DAY}일 후)` : '(결제완료)') })}
           {op('=')}
           <div style={{ alignSelf: 'center', display: 'flex', alignItems: 'center', gap: 8 }}>
             {seg(null, '차액', diff, { strong: true, color: ok ? '#2e7d32' : '#c62828' })}
