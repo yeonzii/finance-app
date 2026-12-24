@@ -34,6 +34,10 @@ public class AssetItem {
 
     private int sortOrder;
 
+    // 숨김 여부: Y면 자산현황 표시·합산에서 제외 (구성에는 남아 토글 가능)
+    @Column(nullable = false)
+    private String hiddenYn = "N";
+
     @Column(nullable = false)
     private String delYn = "N";
 }

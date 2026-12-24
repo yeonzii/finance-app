@@ -2,6 +2,7 @@ package com.finance.app.controller;
 
 import com.finance.app.entity.LoanInterestRate;
 import com.finance.app.repository.LoanInterestRateRepository;
+import com.finance.app.service.LoanScheduleService;
 import com.finance.app.service.LoanService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -19,6 +20,7 @@ public class LoanInterestRateController {
 
     private final LoanInterestRateRepository repo;
     private final LoanService loanService;
+    private final LoanScheduleService scheduleService;
 
     // 전체 이자율 히스토리 (시간순)
     @GetMapping
@@ -52,13 +54,17 @@ public class LoanInterestRateController {
     @PostMapping
     public LoanInterestRate create(@RequestBody LoanInterestRate r) {
         r.setDelYn("N");
-        return repo.save(r);
+        LoanInterestRate saved = repo.save(r);
+        scheduleService.recalcAll(); // 이자율 추가 → 월별 상환계획 자동 재계산
+        return saved;
     }
 
     @PutMapping("/{id}")
     public LoanInterestRate update(@PathVariable Long id, @RequestBody LoanInterestRate r) {
         r.setId(id);
-        return repo.save(r);
+        LoanInterestRate saved = repo.save(r);
+        scheduleService.recalcAll(); // 이자율 변경 → 자동 재계산
+        return saved;
     }
 
     // 소프트 삭제
@@ -68,5 +74,6 @@ public class LoanInterestRateController {
             r.setDelYn("Y");
             repo.save(r);
         });
+        scheduleService.recalcAll(); // 이자율 삭제 → 자동 재계산
     }
 }

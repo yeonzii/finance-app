@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import {
-  getAssetItems, createAssetItem, updateAssetItem, deleteAssetItem, getAllCodes
+  getAssetItems, createAssetItem, updateAssetItem, deleteAssetItem, setAssetItemHidden, getAllCodes
 } from '../api';
 
 const INCOME_ROOT = 'CD1000'; // 소득
@@ -60,6 +60,11 @@ export default function AssetItemsPage() {
     load();
   };
 
+  const toggleHidden = async (it) => {
+    await setAssetItemHidden(it.id, it.hiddenYn !== 'Y');
+    load();
+  };
+
   // ── 순서 변경 ────────────────────────────────────
   const listOf = (typeKey) =>
     items.filter(i => i.assetType === typeKey)
@@ -115,7 +120,11 @@ export default function AssetItemsPage() {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px' }}>
                 <span style={{ fontWeight: 700, color: t.color }}>
                   <span style={{ background: t.bg, color: t.color, padding: '2px 10px', borderRadius: 12, fontSize: 13 }}>{t.label}</span>
-                  <span style={{ color: '#999', fontSize: 12, marginLeft: 8 }}>{list.length}개</span>
+                  <span style={{ color: '#999', fontSize: 12, marginLeft: 8 }}>
+                    {list.length}개
+                    {list.some(i => i.hiddenYn === 'Y') &&
+                      <span style={{ color: '#bbb' }}> (숨김 {list.filter(i => i.hiddenYn === 'Y').length})</span>}
+                  </span>
                 </span>
                 <button className="btn btn-primary" style={{ padding: '4px 10px', fontSize: 13 }} onClick={() => openAdd(t)}>+ 추가</button>
               </div>
@@ -127,27 +136,37 @@ export default function AssetItemsPage() {
                   {list.length === 0 && (
                     <tr><td colSpan={5} className="empty-state">구성된 항목이 없어요.</td></tr>
                   )}
-                  {list.map((it, idx) => (
+                  {list.map((it, idx) => {
+                    const hidden = it.hiddenYn === 'Y';
+                    return (
                     <tr key={it.id}
                         draggable
                         onDragStart={() => setDrag({ id: it.id, type: t.key })}
                         onDragOver={e => e.preventDefault()}
                         onDrop={() => onDropRow(t.key, it.id)}
-                        style={{ background: drag?.id === it.id ? '#eef' : undefined, cursor: 'grab' }}>
+                        style={{ background: drag?.id === it.id ? '#eef' : undefined, cursor: 'grab', opacity: hidden ? 0.45 : 1 }}>
                       <td style={{ textAlign: 'center', color: '#bbb', cursor: 'grab' }} title="드래그하여 이동">⠿</td>
                       <td style={{ color: '#888', fontSize: 12, textAlign: 'center' }}>{parentName(it.codeId) || '-'}</td>
-                      <td style={{ fontWeight: 600 }}>{nameById(it.codeId)}</td>
+                      <td style={{ fontWeight: 600, textDecoration: hidden ? 'line-through' : 'none' }}>
+                        {nameById(it.codeId)}
+                        {hidden && <span style={{ fontSize: 11, color: '#999', marginLeft: 6 }}>숨김</span>}
+                      </td>
                       <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
                         <button className="btn" style={{ padding: '2px 6px', background: '#e8eaf6', color: '#3949ab' }}
                                 disabled={idx === 0} onClick={() => move(t.key, it.id, -1)} title="위로">▲</button>
                         <button className="btn" style={{ padding: '2px 6px', marginLeft: 2, background: '#e8eaf6', color: '#3949ab' }}
                                 disabled={idx === list.length - 1} onClick={() => move(t.key, it.id, 1)} title="아래로">▼</button>
                       </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <button className="btn btn-danger" onClick={() => handleDelete(it)}>삭제</button>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <button className="btn" style={{ background: hidden ? '#e8f5e9' : '#f0f0f0', color: hidden ? '#2e7d32' : '#777' }}
+                                onClick={() => toggleHidden(it)} title={hidden ? '자산현황에 다시 표시' : '자산현황에서 숨김'}>
+                          {hidden ? '표시' : '숨김'}
+                        </button>
+                        <button className="btn btn-danger" style={{ marginLeft: 4 }} onClick={() => handleDelete(it)}>삭제</button>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

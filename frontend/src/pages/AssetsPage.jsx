@@ -51,6 +51,7 @@ export default function AssetsPage() {
   const [values, setValues] = useState([]); // ASSET 행 수동 입력값
   const [txs, setTxs] = useState([]);        // 거래내역 (소득/지출 자동계산용)
   const [cfData, setCfData] = useState(null); // 현금흐름 패널용 (실제 오늘 기준)
+  const [loanMoved, setLoanMoved] = useState(false); // 대출금 상환통장 이체 완료 여부
 
   useEffect(() => {
     getAssetItems().then(all => setItems(all.filter(i => i.hiddenYn !== 'Y'))); // 숨김 항목 제외
@@ -79,9 +80,18 @@ export default function AssetsPage() {
       pmy === cy ? Promise.resolve(null) : getTransactions(pmy),
     ]).then(([vals, txCur, txPrevY]) => {
       setCfData({ cy, cm, cd, pm, pmy, vals: vals || [], txCur: txCur || [], txPrev: (pmy === cy ? txCur : txPrevY) || [] });
+      setLoanMoved(localStorage.getItem(`cf-loanMoved-${cy}-${cm}`) === '1');
     }).catch(() => setCfData(null));
   }, []);
   useEffect(() => { loadCf(); }, [loadCf]);
+
+  // 대출금을 상환통장으로 이미 옮겼는지 토글 (월별 localStorage 저장) → 차액에서 제외
+  const toggleLoanMoved = () => {
+    if (!cfData) return;
+    const nv = !loanMoved;
+    setLoanMoved(nv);
+    localStorage.setItem(`cf-loanMoved-${cfData.cy}-${cfData.cm}`, nv ? '1' : '0');
+  };
 
   const nameById = (cdId) => codes.find(c => c.cdId === cdId)?.cdNm ?? cdId ?? '-';
 
@@ -196,15 +206,26 @@ export default function AssetsPage() {
     const sumTx = (list, root, y, m) =>
       (list || []).filter(t => t.year === y && t.month === m && inSubtree(t.subcategoryCode, root))
                   .reduce((s, t) => s + (t.amount || 0), 0);
-    const cardAmt = sumTx(txPrev, CARD_ROOT, pmy, pm); // 12일에 빠질 전월 카드값
+    // 카드값: 12일에 전월분이 빠짐. 12일이 지나면 전월분은 결제완료 → 당월분(다음달 12일 결제)을 활성화
+    const cardSettled = cd > CARD_DAY;
+    const nm = cm === 12 ? 1 : cm + 1;
+    const cardAmt = cardSettled
+      ? sumTx(txCur, CARD_ROOT, cy, cm)    // 당월분 (다음달 12일 결제)
+      : sumTx(txPrev, CARD_ROOT, pmy, pm); // 전월분 (이번달 12일 결제)
+    const cardMonth = cardSettled ? cm : pm;   // 어느 달 소비분인지
+    const cardDueMonth = cardSettled ? nm : cm; // 빠지는 달
     const loanAmt = sumTx(txCur, LOAN_ROOT, cy, cm);   // 27일에 빠질 당월 대출상환
-    const cardPending = cd <= CARD_DAY;
-    // 대출상환은 급여(21일)가 들어온 뒤부터 당월 상환(27일) 전까지만 현금흐름에 반영
-    const loanPending = cd >= PAY_DAY && cd <= LOAN_DAY;
+    // 대출상환은 급여(21일)가 들어온 뒤부터 당월 상환(27일) 전까지만 현금흐름에 반영. 단, 이미 상환통장으로 옮겼으면 제외
+    const loanPending = cd >= PAY_DAY && cd <= LOAN_DAY && !loanMoved;
     const loanBeforePay = cd < PAY_DAY; // 아직 급여 전 → 반영 보류
-    const pendingTotal = (cardPending ? cardAmt : 0) + (loanPending ? loanAmt : 0);
+    const pendingTotal = cardAmt + (loanPending ? loanAmt : 0);
     const diff = bankAvail - pendingTotal;
     const ok = diff >= 0;
+    const loanNote = loanMoved ? '(이체완료)'
+      : loanBeforePay ? `(급여 ${PAY_DAY}일 후)`
+      : cd > LOAN_DAY ? '(결제완료)' : null;
+    const loanActive = loanPending;
+    const showLoanBtn = loanAmt > 0 && cd <= LOAN_DAY && !loanBeforePay; // 급여 후~상환일 전: 이체 토글 노출
 
     // 가로 흐름용 세그먼트: 라벨(위) + 금액(아래)
     const seg = (due, label, amt, { active = true, minus = false, note, color = '#333', strong = false } = {}) => (
@@ -228,9 +249,20 @@ export default function AssetsPage() {
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '8px 14px' }}>
           {seg(null, `은행 가용현금 (${bankMonth}월)`, bankAvail, { color: '#283593' })}
           {op('−')}
-          {seg(`${cm}/${CARD_DAY}`, `카드값 (${pm}월분)`, cardAmt, { active: cardPending, note: cardPending ? null : '(결제완료)' })}
+          {seg(`${cardDueMonth}/${CARD_DAY}`, `카드값 (${cardMonth}월분)`, cardAmt, { active: true })}
           {op('−')}
-          {seg(`${cm}/${LOAN_DAY}`, '대출상환', loanAmt, { active: loanPending, note: loanPending ? null : (loanBeforePay ? `(급여 ${PAY_DAY}일 후)` : '(결제완료)') })}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {seg(`${cm}/${LOAN_DAY}`, '대출상환', loanAmt, { active: loanActive, note: loanNote })}
+            {showLoanBtn && (
+              <button type="button" onClick={toggleLoanMoved}
+                style={{ fontSize: 11, padding: '2px 8px', borderRadius: 8, cursor: 'pointer',
+                         border: `1px solid ${loanMoved ? '#2e7d32' : '#bbb'}`,
+                         background: loanMoved ? '#e8f5e9' : '#fff',
+                         color: loanMoved ? '#2e7d32' : '#666', whiteSpace: 'nowrap' }}>
+                {loanMoved ? '✓ 상환통장 이체완료' : '상환통장에 옮겼어요'}
+              </button>
+            )}
+          </div>
           {op('=')}
           <div style={{ alignSelf: 'center', display: 'flex', alignItems: 'center', gap: 8 }}>
             {seg(null, '차액', diff, { strong: true, color: ok ? '#2e7d32' : '#c62828' })}

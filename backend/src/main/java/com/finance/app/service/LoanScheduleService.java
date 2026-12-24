@@ -137,7 +137,12 @@ public class LoanScheduleService {
             }
 
             int n = p.getRemainingMonths() != null ? p.getRemainingMonths() : 1;
-            BigDecimal rate = p.getAppliedRate() != null ? p.getAppliedRate() : BigDecimal.ZERO;
+            // 적용이자율을 이자율 테이블에서 다시 읽어 반영 (이자율 변경 자동 반영).
+            // 테이블에 해당 월 이자율이 없으면 기존 저장값 유지.
+            BigDecimal rate = loanService.getApplicableRate(p.getYear(), p.getMonth())
+                    .map(r -> r.getAnnualRate())
+                    .orElse(p.getAppliedRate() != null ? p.getAppliedRate() : BigDecimal.ZERO);
+            p.setAppliedRate(rate);
             long extra = nz(p.getExtraPayment());
             MonthResult res = calcMonth(opening, rate, n, extra);
             // 이번 달에 실제 적용되는 추가상환액 (정기상환 후 잔여 잔액 초과분은 절사)
@@ -152,6 +157,16 @@ public class LoanScheduleService {
 
             opening = res.closing();
         }
+    }
+
+    /**
+     * 스케줄 전체를 첫 행부터 재계산. 각 행의 적용이자율을 이자율 테이블에서 다시 읽어
+     * 반영하므로, 이자율 추가/수정/삭제 후 호출하면 월별 상환계획이 자동 갱신된다.
+     */
+    public void recalcAll() {
+        List<LoanPlan> rows = repo.findAllByOrderByYearAscMonthAsc();
+        if (rows.isEmpty()) return;
+        recalcFrom(rows.get(0).getYear(), rows.get(0).getMonth());
     }
 
     // ── 기간 일괄 추가상환 ────────────────────────────────────────────

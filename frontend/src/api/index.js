@@ -70,6 +70,10 @@ export const updateAssetItem = (id, data) =>
 export const deleteAssetItem = (id) =>
   api.delete(`/asset-items/${id}`);
 
+// 숨김 토글 (자산현황 표시·합산 제외/복귀)
+export const setAssetItemHidden = (id, hidden) =>
+  api.put(`/asset-items/${id}/hidden`, null, { params: { hidden: hidden ? 'Y' : 'N' } }).then(r => r.data);
+
 // ── 결제기관(카드사) 결제일 ───────────────────────
 export const getPaymentInstitutions = () =>
   api.get('/payment-institutions').then(r => r.data);

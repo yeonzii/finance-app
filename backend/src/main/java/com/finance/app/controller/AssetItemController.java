@@ -33,6 +33,14 @@ public class AssetItemController {
         return repo.save(a);
     }
 
+    // 숨김 토글: 자산현황 표시·합산에서 제외/복귀 (구성에는 유지)
+    @PutMapping("/{id}/hidden")
+    public AssetItem setHidden(@PathVariable Long id, @RequestParam String hidden) {
+        AssetItem a = repo.findById(id).orElseThrow();
+        a.setHiddenYn("Y".equals(hidden) ? "Y" : "N");
+        return repo.save(a);
+    }
+
     // 소프트 삭제
     @DeleteMapping("/{id}")
     public void softDelete(@PathVariable Long id) {
