@@ -246,16 +246,18 @@ export default function AssetsPage() {
         <div style={{ fontWeight: 700, marginBottom: 10 }}>💵 이번 달 현금 흐름
           <span style={{ fontWeight: 400, fontSize: 12, color: '#888', marginLeft: 6 }}>{cm}/{cd} 기준 · 앞으로 통장에서 빠질 돈</span>
         </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '8px 14px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '8px 14px', paddingBottom: showLoanBtn ? 26 : 0 }}>
           {seg(null, `은행 가용현금 (${bankMonth}월)`, bankAvail, { color: '#283593' })}
           {op('−')}
           {seg(`${cardDueMonth}/${CARD_DAY}`, `카드값 (${cardMonth}월분)`, cardAmt, { active: true })}
           {op('−')}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {/* 대출상환: 세그먼트 높이는 그대로 두고 토글만 아래에 띄워 '−' 위치 유지 */}
+          <div style={{ position: 'relative' }}>
             {seg(`${cm}/${LOAN_DAY}`, '대출상환', loanAmt, { active: loanActive, note: loanNote })}
             {showLoanBtn && (
               <button type="button" onClick={toggleLoanMoved}
-                style={{ fontSize: 11, padding: '2px 8px', borderRadius: 8, cursor: 'pointer',
+                style={{ position: 'absolute', top: '100%', left: 0, marginTop: 4,
+                         fontSize: 11, padding: '2px 8px', borderRadius: 8, cursor: 'pointer',
                          border: `1px solid ${loanMoved ? '#2e7d32' : '#bbb'}`,
                          background: loanMoved ? '#e8f5e9' : '#fff',
                          color: loanMoved ? '#2e7d32' : '#666', whiteSpace: 'nowrap' }}>
