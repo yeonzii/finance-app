@@ -52,6 +52,7 @@ export default function AssetsPage() {
   const [txs, setTxs] = useState([]);        // 거래내역 (소득/지출 자동계산용)
   const [cfData, setCfData] = useState(null); // 현금흐름 패널용 (실제 오늘 기준)
   const [loanMoved, setLoanMoved] = useState(false); // 대출금 상환통장 이체 완료 여부
+  const [irpCashable, setIrpCashable] = useState(false); // IRP 현금화 이후(세금차감) 보기 토글
 
   useEffect(() => {
     getAssetItems().then(all => setItems(all.filter(i => i.hiddenYn !== 'Y'))); // 숨김 항목 제외
@@ -126,13 +127,21 @@ export default function AssetsPage() {
     return valueMap[`${item.id}-${month}`];    // ASSET: 수동
   };
 
+  // IRP(CD3412) 현금화 이후 보기: 중도인출 기타소득세 16.5% 차감 → 잔액 × 83.5%.
+  // dVal = 표시·합계용 값(토글 반영). getVal은 입력/저장용 원본값으로 유지.
+  const IRP_CODE = 'CD3412', IRP_TAX = 0.165;
+  const dVal = (item, month) =>
+    (irpCashable && item.codeId === IRP_CODE)
+      ? Math.round((getVal(item, month) || 0) * (1 - IRP_TAX))
+      : getVal(item, month);
+
   const itemsOf = (typeKey) =>
     items.filter(i => i.assetType === typeKey)
          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id);
   const typeMonthTotal = (typeKey, month) =>
-    itemsOf(typeKey).reduce((s, i) => s + (getVal(i, month) || 0), 0);
+    itemsOf(typeKey).reduce((s, i) => s + (dVal(i, month) || 0), 0);
   const itemYearTotal = (item) =>
-    MONTHS.reduce((s, m) => s + (getVal(item, m) || 0), 0);
+    MONTHS.reduce((s, m) => s + (dVal(item, m) || 0), 0);
 
   const commitValue = async (item, month, amount) => {
     const cur = getVal(item, month) ?? null;
@@ -169,7 +178,7 @@ export default function AssetsPage() {
     });
     return order.map(pc => ({ key: pc, label: nameById(pc), items: map.get(pc), subtotal: !NO_SUBTOTAL.includes(pc) }));
   };
-  const groupMonthTotal = (group, m) => group.items.reduce((s, it) => s + (getVal(it, m) || 0), 0);
+  const groupMonthTotal = (group, m) => group.items.reduce((s, it) => s + (dVal(it, m) || 0), 0);
   const groupYearTotal = (group) => group.items.reduce((s, it) => s + itemYearTotal(it), 0);
 
   const activeTypes = TYPES
@@ -182,18 +191,6 @@ export default function AssetsPage() {
     .filter(t => t.list.length > 0);
 
   const hasItems = items.length > 0;
-
-  // ── IRP 현금화 가능액 (중도인출 세금 차감) ──────────
-  // IRP(CD3412)는 중도인출 시 기타소득세 16.5%가 붙어, 실제 현금화 가능액 = 잔액 × 83.5%.
-  const IRP_CODE = 'CD3412', IRP_TAX = 0.165;
-  const curYear = now.getFullYear(), curMonth = now.getMonth() + 1;
-  const irpItem = itemsOf('ASSET').find(it => it.codeId === IRP_CODE);
-  const cashVal = (it, m) =>
-    it.codeId === IRP_CODE ? Math.round((getVal(it, m) || 0) * (1 - IRP_TAX)) : (getVal(it, m) || 0);
-  const cashGroupTotal = (g, m) => g.items.reduce((s, it) => s + cashVal(it, m), 0);
-  const cashAssetTotal = (m) => itemsOf('ASSET').reduce((s, it) => s + cashVal(it, m), 0);
-  // 선택연도가 올해이고 이번 달 IRP 값이 있을 때만 '현금화 기준' 행 표시
-  const showCashRow = !!irpItem && year === curYear && (getVal(irpItem, curMonth) || 0) !== 0;
 
   // ── 현금 흐름 패널: 이번 달 앞으로 통장에서 빠질 돈 (오늘 날짜 반영) ──
   // 카드값은 매달 12일에 '전월분'이 빠지고, 대출상환은 매달 27일에 '당월분'이 빠진다.
@@ -353,7 +350,21 @@ export default function AssetsPage() {
                   const cells = [];
                   t.groups.forEach(g => {
                     g.items.forEach(it => cells.push(
-                      <th key={it.id} style={{ textAlign: 'center', width: 96, minWidth: 96 }}>{nameById(it.codeId)}</th>
+                      <th key={it.id} style={{ textAlign: 'center', width: 96, minWidth: 96 }}>
+                        {nameById(it.codeId)}
+                        {it.codeId === IRP_CODE && (
+                          <div>
+                            <button type="button" onClick={() => setIrpCashable(v => !v)}
+                              title="IRP 중도인출 세금 16.5% 차감 전/후 전환"
+                              style={{ marginTop: 3, fontSize: 10, padding: '1px 6px', borderRadius: 8, cursor: 'pointer',
+                                       border: `1px solid ${irpCashable ? '#2e7d32' : '#bbb'}`,
+                                       background: irpCashable ? '#e8f5e9' : '#fff',
+                                       color: irpCashable ? '#2e7d32' : '#777', whiteSpace: 'nowrap', fontWeight: 600 }}>
+                              {irpCashable ? '현금화 후 ✓' : '현금화 전'}
+                            </button>
+                          </div>
+                        )}
+                      </th>
                     ));
                     if (g.subtotal) cells.push(
                       <th key={`${t.key}-${g.key}-st`} style={{ textAlign: 'center', width: 96, minWidth: 96, color: t.color, background: t.bg }}>{g.label} 소계</th>
@@ -373,9 +384,13 @@ export default function AssetsPage() {
                       const cells = [];
                       t.groups.forEach(g => {
                         g.items.forEach(it => cells.push(
-                          <td key={it.id} style={{ padding: t.key === 'ASSET' ? 2 : '8px 6px', textAlign: 'right', background: t.key === 'ASSET' ? undefined : '#fcfcfc' }}>
+                          <td key={it.id}
+                              title={irpCashable && it.codeId === IRP_CODE ? 'IRP 중도인출 세금 16.5% 차감 후 현금화 가능액' : undefined}
+                              style={{ padding: t.key === 'ASSET' ? 2 : '8px 6px', textAlign: 'right', background: (irpCashable && it.codeId === IRP_CODE) ? '#f1f8e9' : (t.key === 'ASSET' ? undefined : '#fcfcfc') }}>
                             {t.key === 'ASSET'
-                              ? <CellInput value={getVal(it, m)} onCommit={(amt) => commitValue(it, m, amt)} />
+                              ? ((irpCashable && it.codeId === IRP_CODE)
+                                  ? <span style={{ color: '#2e7d32', fontWeight: 600, paddingRight: 6 }}>{fmt(dVal(it, m)) || '·'}</span>
+                                  : <CellInput value={getVal(it, m)} onCommit={(amt) => commitValue(it, m, amt)} />)
                               : <span style={{ color: getVal(it, m) ? '#333' : '#ccc' }}>{getVal(it, m) ? fmt(getVal(it, m)) : '·'}</span>}
                           </td>
                         ));
@@ -403,41 +418,6 @@ export default function AssetsPage() {
                   </tr>
                 );
               })}
-
-              {/* 이번 달 현금화 기준 행 (IRP 세금 16.5% 차감 반영) */}
-              {showCashRow && (
-                <tr style={{ background: '#f1f8e9', borderTop: '1px dashed #9ccc65' }}>
-                  <td style={{ position: 'sticky', left: 0, background: '#f1f8e9', fontWeight: 600, textAlign: 'center', fontSize: 12, lineHeight: 1.2 }}>
-                    {curMonth}월<br/><span style={{ fontSize: 10, color: '#558b2f' }}>현금화</span>
-                  </td>
-                  {activeTypes.flatMap(t => {
-                    const isAsset = t.key === 'ASSET';
-                    const cells = [];
-                    t.groups.forEach(g => {
-                      g.items.forEach(it => cells.push(
-                        <td key={it.id}
-                            title={it.codeId === IRP_CODE ? 'IRP 중도인출 세금 16.5% 차감 후 실수령액' : undefined}
-                            style={{ textAlign: 'right', fontSize: 12, color: isAsset ? (it.codeId === IRP_CODE ? '#2e7d32' : '#555') : '#ccc' }}>
-                          {isAsset ? (fmt(cashVal(it, curMonth)) || '·') : ''}
-                        </td>
-                      ));
-                      if (g.subtotal) cells.push(
-                        <td key={`${t.key}-${g.key}-st`} style={{ textAlign: 'right', fontWeight: 600, fontSize: 12, color: t.color, background: t.bg }}>
-                          {isAsset ? (fmt(cashGroupTotal(g, curMonth)) || '·') : ''}
-                        </td>
-                      );
-                    });
-                    cells.push(
-                      <td key={`${t.key}-sum`} title={isAsset ? 'IRP 세금 차감 반영 자산합계' : undefined}
-                          style={{ textAlign: 'right', fontWeight: 700, fontSize: 12, color: isAsset ? '#2e7d32' : t.color, background: isAsset ? '#e8f5e9' : t.bg, whiteSpace: 'nowrap' }}>
-                        {isAsset ? fmt(cashAssetTotal(curMonth)) : ''}
-                      </td>
-                    );
-                    return cells;
-                  })}
-                  <td style={{ background: '#f1f8e9' }}></td>
-                </tr>
-              )}
 
               {/* 합계 행 (자산은 연간합계 대신 1월 대비 증감) */}
               <tr className="summary-row" style={{ borderTop: '2px solid #999' }}>
