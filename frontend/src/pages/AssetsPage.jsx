@@ -183,6 +183,18 @@ export default function AssetsPage() {
 
   const hasItems = items.length > 0;
 
+  // ── IRP 현금화 가능액 (중도인출 세금 차감) ──────────
+  // IRP(CD3412)는 중도인출 시 기타소득세 16.5%가 붙어, 실제 현금화 가능액 = 잔액 × 83.5%.
+  const IRP_CODE = 'CD3412', IRP_TAX = 0.165;
+  const curYear = now.getFullYear(), curMonth = now.getMonth() + 1;
+  const irpItem = itemsOf('ASSET').find(it => it.codeId === IRP_CODE);
+  const cashVal = (it, m) =>
+    it.codeId === IRP_CODE ? Math.round((getVal(it, m) || 0) * (1 - IRP_TAX)) : (getVal(it, m) || 0);
+  const cashGroupTotal = (g, m) => g.items.reduce((s, it) => s + cashVal(it, m), 0);
+  const cashAssetTotal = (m) => itemsOf('ASSET').reduce((s, it) => s + cashVal(it, m), 0);
+  // 선택연도가 올해이고 이번 달 IRP 값이 있을 때만 '현금화 기준' 행 표시
+  const showCashRow = !!irpItem && year === curYear && (getVal(irpItem, curMonth) || 0) !== 0;
+
   // ── 현금 흐름 패널: 이번 달 앞으로 통장에서 빠질 돈 (오늘 날짜 반영) ──
   // 카드값은 매달 12일에 '전월분'이 빠지고, 대출상환은 매달 27일에 '당월분'이 빠진다.
   const BANK_GRP = 'CD3300';                       // 은행 그룹
@@ -391,6 +403,41 @@ export default function AssetsPage() {
                   </tr>
                 );
               })}
+
+              {/* 이번 달 현금화 기준 행 (IRP 세금 16.5% 차감 반영) */}
+              {showCashRow && (
+                <tr style={{ background: '#f1f8e9', borderTop: '1px dashed #9ccc65' }}>
+                  <td style={{ position: 'sticky', left: 0, background: '#f1f8e9', fontWeight: 600, textAlign: 'center', fontSize: 12, lineHeight: 1.2 }}>
+                    {curMonth}월<br/><span style={{ fontSize: 10, color: '#558b2f' }}>현금화</span>
+                  </td>
+                  {activeTypes.flatMap(t => {
+                    const isAsset = t.key === 'ASSET';
+                    const cells = [];
+                    t.groups.forEach(g => {
+                      g.items.forEach(it => cells.push(
+                        <td key={it.id}
+                            title={it.codeId === IRP_CODE ? 'IRP 중도인출 세금 16.5% 차감 후 실수령액' : undefined}
+                            style={{ textAlign: 'right', fontSize: 12, color: isAsset ? (it.codeId === IRP_CODE ? '#2e7d32' : '#555') : '#ccc' }}>
+                          {isAsset ? (fmt(cashVal(it, curMonth)) || '·') : ''}
+                        </td>
+                      ));
+                      if (g.subtotal) cells.push(
+                        <td key={`${t.key}-${g.key}-st`} style={{ textAlign: 'right', fontWeight: 600, fontSize: 12, color: t.color, background: t.bg }}>
+                          {isAsset ? (fmt(cashGroupTotal(g, curMonth)) || '·') : ''}
+                        </td>
+                      );
+                    });
+                    cells.push(
+                      <td key={`${t.key}-sum`} title={isAsset ? 'IRP 세금 차감 반영 자산합계' : undefined}
+                          style={{ textAlign: 'right', fontWeight: 700, fontSize: 12, color: isAsset ? '#2e7d32' : t.color, background: isAsset ? '#e8f5e9' : t.bg, whiteSpace: 'nowrap' }}>
+                        {isAsset ? fmt(cashAssetTotal(curMonth)) : ''}
+                      </td>
+                    );
+                    return cells;
+                  })}
+                  <td style={{ background: '#f1f8e9' }}></td>
+                </tr>
+              )}
 
               {/* 합계 행 (자산은 연간합계 대신 1월 대비 증감) */}
               <tr className="summary-row" style={{ borderTop: '2px solid #999' }}>
